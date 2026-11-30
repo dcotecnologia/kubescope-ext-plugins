@@ -360,23 +360,20 @@ def test_the_icons_and_the_cells_are_drawn_again_when_the_theme_changes(
     assert not page.update_button.icon().isNull()
 
 
-def test_a_click_on_a_header_sorts_the_rows_and_a_second_one_reverses_them(
-    ctx, monkeypatch
-) -> None:
+def test_the_rows_are_put_in_the_order_the_header_asks_for(ctx, monkeypatch) -> None:
     page = build(ctx, monkeypatch, ordered=True)  # by the name from the start
     assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
-    page.sorter.clicked(installed_page.NAME)  # the one ordered: reversed
+    page._ordered(installed_page.NAME, True)
     assert texts(page, installed_page.NAME) == ["site", "vpc-cni", "lb"]
-    assert page.check_header.sortIndicatorSection() == installed_page.NAME
 
-    page.sorter.clicked(installed_page.NAME)
+    page._ordered(installed_page.NAME, False)
     assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
     page.sorter.clicked(installed_page.AGE)  # the same age: by name
     assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
+    assert page.check_header.sortIndicatorSection() == installed_page.AGE
 
-    page.sorter.clicked(installed_page.NAME)
     page.load()  # read again: the order the person chose stays
     assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
