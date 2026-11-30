@@ -6,9 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Removed
+## [1.6.1] - 2026-11-30
 
-- The support of the Flatpak (`kubescope.sdk.flatpak`): KubeScope is no longer distributed as one, so the programs are run directly by @danilogco
+### Fixed
+
+- The extension could not be loaded by a KubeScope that no longer carries `kubescope.sdk.flatpak` (KubeScope is no longer distributed as a Flatpak): the programs are run directly by @danilogco
 
 ## [1.6.0] - 2026-11-30
 
@@ -107,7 +109,8 @@ All notable changes to this project are documented here. The format follows
 - **Cluster Plugins**, the Plugins section of KubeScope as an extension: **Installed** lists the Amazon EKS add-ons, the Azure extensions, the Google Cloud add-ons and the Helm releases of the cluster, with their chart, app and latest versions, the last update and an origin filter, and updates them in the write mode; **Catalog** browses the Helm charts of Artifact Hub by @danilogco
 - A click on a header sorts the add-ons, and a second one reverses it, by what the cells mean (ages, versions) by @danilogco
 
-[Unreleased]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.4.0...v1.4.1
