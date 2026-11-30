@@ -84,17 +84,11 @@ def test_the_helm_upgrade_refuses_odd_inputs(bad) -> None:
         updates.helm_upgrade_arguments(**arguments)
 
 
-def test_a_program_is_missing_when_it_is_not_found_outside_a_flatpak(
-    monkeypatch,
-) -> None:
-    monkeypatch.setattr(updates, "in_flatpak", lambda: False)
+def test_a_program_is_missing_when_it_is_not_found(monkeypatch) -> None:
     monkeypatch.setattr(updates, "find_program", lambda _p: None)
     assert updates.program_missing("helm") is True
     monkeypatch.setattr(updates, "find_program", lambda _p: "/usr/bin/helm")
     assert updates.program_missing("helm") is False
-    monkeypatch.setattr(updates, "in_flatpak", lambda: True)
-    monkeypatch.setattr(updates, "find_program", lambda _p: None)
-    assert updates.program_missing("helm") is False  # the host's, unseen
 
 
 def test_the_command_is_shown_as_the_person_would_type_it() -> None:

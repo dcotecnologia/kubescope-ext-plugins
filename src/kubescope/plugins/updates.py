@@ -11,7 +11,6 @@ import re
 import shlex
 
 from kubescope.sdk.errors import ClusterError
-from kubescope.sdk.flatpak import in_flatpak
 from kubescope.sdk.programs import find_program
 
 CONFLICTS = ("NONE", "OVERWRITE", "PRESERVE")  # what EKS does with changed fields
@@ -189,12 +188,8 @@ def helm_uninstall_arguments(context: str, namespace: str, release: str) -> list
 
 
 def program_missing(program: str) -> bool:
-    """Whether the program that runs an update is not installed.
-
-    In a Flatpak the programs are the host's, which the sandbox cannot
-    look at, so it is taken as there.
-    """
-    return not in_flatpak() and find_program(program) is None
+    """Whether the program that runs an update is not installed."""
+    return find_program(program) is None
 
 
 def commands(arguments: list[str]) -> str:
