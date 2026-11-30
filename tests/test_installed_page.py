@@ -6,7 +6,7 @@ from kubescope.plugins.installed_page import InstalledPage
 from tests.conftest import resource
 
 
-def build(ctx, monkeypatch):
+def build(ctx, monkeypatch, ordered=False):
     monkeypatch.setattr(
         latest, "helm_latest", lambda chart, installed, repository="": "2.0.0"
     )
@@ -30,6 +30,8 @@ def build(ctx, monkeypatch):
     ]
     ctx.cluster.charts["web"] = "site"
     page = InstalledPage(ctx)
+    if not ordered:  # most tests name the rows by where they were read
+        page._sort = None
     page.load()
     return page
 
@@ -38,11 +40,31 @@ def texts(page, column):
     return [page.table.item(r, column).text() for r in range(page.table.rowCount())]
 
 
+def test_the_rows_come_ordered_by_the_name_and_the_other_columns_are_a_click_away(
+    ctx, monkeypatch
+) -> None:
+    page = build(ctx, monkeypatch, ordered=True)
+    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
+
+
+def test_the_name_has_a_tip_and_a_column_says_what_the_chart_is(
+    ctx, monkeypatch
+) -> None:
+    ctx.cluster.descriptions["web"] = "Capture all telemetry"
+    page = build(ctx, monkeypatch)
+    assert texts(page, installed_page.DESCRIPTION) == ["", "Capture all telemetry", ""]
+    tip = page.table.item(1, installed_page.NAME).toolTip()
+    assert tip == "Capture all telemetry\nRelease: web"  # the chart is `site`
+    assert (
+        page.table.item(0, installed_page.NAME).toolTip() == "vpc-cni"
+    )  # an add-on: its own name
+
+
 def test_the_page_lists_the_rows_with_the_latest_version_of_each(
     ctx, monkeypatch
 ) -> None:
     page = build(ctx, monkeypatch)
-    assert texts(page, installed_page.NAME) == ["vpc-cni", "web", "lb"]
+    assert texts(page, installed_page.NAME) == ["vpc-cni", "site", "lb"]
     assert texts(page, installed_page.LATEST) == ["v9", "2.0.0", "—"]
     first = page.table.item(0, installed_page.LATEST)
     plain = page.table.item(2, installed_page.LATEST)
@@ -140,6 +162,35 @@ def test_an_update_shows_the_dialog_and_has_the_app_run_the_command(
     assert ctx.ui.notices[-1] == ("Plugins", "Updated web")  # a notice, not a dialog
     assert Accepting.seen[6:8] == (["2.0.0"], "https://r")
     assert Accepting.seen[10] == "site"  # the chart of the release, not its name
+
+
+def test_a_release_an_operator_keeps_is_not_upgraded_by_hand(ctx, monkeypatch) -> None:
+    page = build(ctx, monkeypatch)
+    monkeypatch.setattr(installed_page, "PluginUpdateDialog", Accepting)
+    ctx.cluster.operated.add("web")
+
+    page.update_row(page.rows[1])
+    assert ctx.writes.updates == []
+    assert ctx.ui.messages[-1][0] == "information"
+    assert "kept by" in ctx.ui.messages[-1][2]
+
+    checked(page, "web")
+    assert not page.update_button.isEnabled()
+    assert not page.remove_button.isEnabled()
+    assert page._status(page.rows[1]) == "Managed"  # not Outdated: it is the operator's
+    page.remove_rows([page.rows[1]])  # nothing to uninstall: no command is run
+    assert ctx.writes.updates == []
+    ctx.cluster.operated.clear()
+    page._sync_buttons()
+    assert page.update_button.isEnabled()
+
+
+def test_an_older_kubescope_that_does_not_tell_keeps_the_update(
+    ctx, monkeypatch
+) -> None:
+    page = build(ctx, monkeypatch)
+    monkeypatch.delattr(type(ctx.cluster), "helm_operator_managed")
+    assert not page._operated(page.rows[1])
 
 
 def test_an_aks_extension_asks_for_its_cluster_and_an_eks_one_for_its_target(
@@ -245,6 +296,17 @@ def test_the_menu_offers_update_but_not_for_a_gke_add_on(ctx, monkeypatch) -> No
     action.run()  # opens the dialog, which is not shown
 
 
+def test_the_menu_of_a_release_an_operator_keeps_has_only_the_details(
+    ctx, monkeypatch
+) -> None:
+    page = build(ctx, monkeypatch)
+    ctx.cluster.operated.add("web")
+    FakeMenu.shown = []
+    monkeypatch.setattr(page.ctx.ui.components, "menu", FakeMenu)
+    page._menu(5, 60)
+    assert [action.text for action in FakeMenu.shown[0].actions] == ["Details"]
+
+
 def test_the_search_switches_match_the_case_and_read_a_regular_expression(
     ctx, monkeypatch
 ) -> None:
@@ -259,7 +321,7 @@ def test_the_search_switches_match_the_case_and_read_a_regular_expression(
     assert hidden() == [True, True, True]
     page.case_button.setChecked(False)
     page.regex_button.setChecked(True)
-    page.search.setText("^(vpc|web)")
+    page.search.setText("^(vpc|site)")
     assert hidden() == [False, False, True]
     page.search.setText("(")  # does not compile: every row stays
     assert hidden() == [False, False, False] and page.search.toolTip()
@@ -301,22 +363,22 @@ def test_the_icons_and_the_cells_are_drawn_again_when_the_theme_changes(
 def test_a_click_on_a_header_sorts_the_rows_and_a_second_one_reverses_them(
     ctx, monkeypatch
 ) -> None:
-    page = build(ctx, monkeypatch)
-    assert texts(page, installed_page.NAME) == ["vpc-cni", "web", "lb"]
+    page = build(ctx, monkeypatch, ordered=True)  # by the name from the start
+    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
-    page.sorter.clicked(installed_page.NAME)
-    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "web"]
+    page.sorter.clicked(installed_page.NAME)  # the one ordered: reversed
+    assert texts(page, installed_page.NAME) == ["site", "vpc-cni", "lb"]
     assert page.check_header.sortIndicatorSection() == installed_page.NAME
 
     page.sorter.clicked(installed_page.NAME)
-    assert texts(page, installed_page.NAME) == ["web", "vpc-cni", "lb"]
+    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
     page.sorter.clicked(installed_page.AGE)  # the same age: by name
-    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "web"]
+    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
     page.sorter.clicked(installed_page.NAME)
     page.load()  # read again: the order the person chose stays
-    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "web"]
+    assert texts(page, installed_page.NAME) == ["lb", "vpc-cni", "site"]
 
 
 def checked(page, *names) -> None:

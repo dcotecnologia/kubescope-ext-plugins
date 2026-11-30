@@ -26,8 +26,8 @@ POLL_SECONDS = 30  # how often the page looks again while it is shown
 ROW_HEIGHT = 46  # as the rows of the lists of the app
 FIELD_HEIGHT = 38
 UPDATE_COLOR = "#3220a0"
-NAME, STATUS, CHART, LATEST, APP, SOURCE, UPDATED, AGE = range(8)
-WIDTHS = (258, 130, 130, 100, 90, 90, 100)  # as the lists of the app
+NAME, STATUS, CHART, LATEST, APP, SOURCE, UPDATED, AGE, DESCRIPTION = range(9)
+WIDTHS = (258, 130, 130, 100, 90, 90, 100, 80)  # as the lists of the app
 
 
 def origin_of(kind: str) -> str:
@@ -51,6 +51,7 @@ def status_text(value: str) -> str:
         "PENDING": translate("InstalledPage", "Pending"),
         "DEPLOYED": translate("InstalledPage", "Active"),
         "OUTDATED": translate("InstalledPage", "Outdated"),
+        "MANAGED": translate("InstalledPage", "Managed"),
         "SUPERSEDED": translate("InstalledPage", "Superseded"),
         "UNINSTALLED": translate("InstalledPage", "Uninstalled"),
         "UNINSTALLING": translate("InstalledPage", "Uninstalling"),
@@ -66,7 +67,7 @@ class InstalledPage:
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
         self.rows: list[Any] = []
-        self._sort: tuple[int, bool] | None = None
+        self._sort: tuple[int, bool] | None = (0, False)  # the first column
         self._checked: set[tuple[str, str, str]] = set()
         self.newest: dict[tuple[str, str, str], str] = {}
         self._loading = False
@@ -100,6 +101,7 @@ class InstalledPage:
                 translate("InstalledPage", "SOURCE"),
                 translate("InstalledPage", "LAST UPDATE"),
                 translate("InstalledPage", "AGE"),
+                translate("InstalledPage", "DESCRIPTION"),
             ],
             WIDTHS,
             checkable=True,
@@ -275,19 +277,68 @@ class InstalledPage:
         release, the app of anything else."""
         return row.values[1] if row.kind == "HelmRelease" else row.values[2]
 
+    def _operated(self, row: Any) -> bool:
+        """Whether an operator keeps this Helm release: `helm upgrade` is
+        undone by it, so the update is made where it comes from.
+
+        A KubeScope that does not tell takes it as not.
+        """
+        context = self.ctx.current_context
+        known = getattr(self.ctx.cluster, "helm_operator_managed", None)
+        return bool(
+            row.kind == "HelmRelease"
+            and context
+            and known is not None
+            and known(context, row.namespace, row.name)
+        )
+
     def _newest(self, row: Any) -> str:
         return self.newest.get((row.kind, row.namespace, row.name), latest.NONE)
 
     def _status(self, row: Any) -> str:
-        """The status of a row: `Outdated` when a newer version is out."""
+        """The status of a row: `Managed` when an operator keeps it, which is
+        updated where it comes from, `Outdated` when a newer version is out."""
+        if self._operated(row):
+            return "Managed"
         if latest.update_available(self._installed(row), self._newest(row)):
             return "Outdated"
         return row.values[0]
 
+    def _shown_name(self, row: Any) -> str:
+        """The name a row is listed by: the chart of a Helm release, which is
+        what it is, and not the name it was given (`monitoring` is a `kube-
+        prometheus-stack`); the release name when the chart is not known."""
+        context = self.ctx.current_context
+        if row.kind != "HelmRelease" or not context:
+            return row.name
+        return self.ctx.cluster.helm_chart_name(context, row.namespace, row.name)
+
+    def _name_tip(self, row: Any) -> str:
+        """What the name of a row says besides itself: what the chart is, and
+        the release when it goes by another name."""
+        lines = [self._description(row)]
+        if self._shown_name(row) != row.name:
+            lines.append(
+                translate("InstalledPage", "Release: {name}").format(name=row.name)
+            )
+        return "\n".join(line for line in lines if line)
+
+    def _description(self, row: Any) -> str:
+        """What the chart of a Helm release says it is: the name of a chart
+        does not tell what the application does.
+
+        Nothing for the rest, and from a KubeScope that does not tell.
+        """
+        context = self.ctx.current_context
+        known = getattr(self.ctx.cluster, "helm_chart_description", None)
+        if row.kind != "HelmRelease" or not context or known is None:
+            return ""
+        return str(known(context, row.namespace, row.name) or "")
+
     def _cells(self, row: Any) -> tuple[str, ...]:
         """What the cells of a row say, in the order of the columns."""
         return (
-            row.name,
+            self._shown_name(row),
             status_text(self._status(row)),
             # an EKS add-on has no chart: its version stands there
             row.values[2] if row.kind == "Addon" else row.values[1],
@@ -296,6 +347,7 @@ class InstalledPage:
             row.values[3],
             row.values[4],
             row.age,
+            self._description(row),
         )
 
     def _ordered(self, column: int, descending: bool) -> None:
@@ -323,6 +375,10 @@ class InstalledPage:
             newest = self._newest(row)
             for column, text in enumerate(self._cells(row)):
                 item = components.table_item(text, text)  # whole, when the cell cuts it
+                if column == NAME:
+                    tip = self._name_tip(row)
+                    if tip:
+                        item.setToolTip(tip)
                 if column == STATUS:
                     self.ctx.ui.components.set_badge(item, self._status(row))
                 if column == SOURCE:  # the origin is a badge too, in a neutral tone
@@ -444,11 +500,15 @@ class InstalledPage:
         self.update_button.setVisible(not many and self._checks_on())
         self.details_button.setEnabled(one is not None)
         self.update_button.setEnabled(
-            one is not None and one.kind != GKE_KIND and self._checks_on()
+            one is not None
+            and one.kind != GKE_KIND
+            and not self._operated(one)
+            and self._checks_on()
         )
         self.remove_button.setVisible(self._checks_on())
         self.remove_button.setEnabled(
-            bool(targets) and all(row.kind != GKE_KIND for row in targets)
+            bool(targets)
+            and all(row.kind != GKE_KIND and not self._operated(row) for row in targets)
         )
 
     def show_details(self) -> None:
@@ -530,7 +590,9 @@ class InstalledPage:
         if row.kind == GKE_KIND:  # a GKE add-on is on or off
             return
         menu = self.ctx.ui.components.menu(self.widget)
-        if self._checks_on():  # what changes the cluster, in the write mode only
+        # what changes the cluster, in the write mode only, and not for what an
+        # operator keeps: it is changed where it comes from
+        if self._checks_on() and not self._operated(row):
             menu.addAction(translate("InstalledPage", "Update")).triggered.connect(
                 lambda: self.update_row(row)
             )
@@ -556,6 +618,17 @@ class InstalledPage:
                 translate(
                     "InstalledPage", "Turn on the write mode to update a plugin."
                 ),
+            )
+            return
+        if self._operated(row):
+            ui.show_message(
+                "information",
+                translate("InstalledPage", "Plugins"),
+                translate(
+                    "InstalledPage",
+                    "{name} is kept by an operator: a helm "
+                    "upgrade is undone by it. Update what creates it instead.",
+                ).format(name=row.name),
             )
             return
         steps: dict[str, tuple[Callable[..., Any], tuple[Any, ...]]] = {
@@ -676,7 +749,7 @@ class InstalledPage:
         and have the app run them one after the other, in the write mode."""
         ui = self.ctx.ui
         context = self.ctx.current_context
-        rows = [row for row in rows if row.kind != GKE_KIND]
+        rows = [row for row in rows if row.kind != GKE_KIND and not self._operated(row)]
         if ui is None or not context or not rows:
             return
         if not self.ctx.app.write_mode:

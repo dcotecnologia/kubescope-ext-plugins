@@ -63,6 +63,8 @@ class FakeCluster:
         self.failure: Exception | None = None
         self.asked: list[tuple] = []
         self.charts: dict[str, str] = {}  # the chart of a release, by its name
+        self.descriptions: dict[str, str] = {}  # what a chart says it is
+        self.operated: set[str] = set()  # the releases an operator keeps
 
     def get_resources(self, context, namespace, kind):
         self.asked.append((context, namespace, kind))
@@ -81,6 +83,12 @@ class FakeCluster:
 
     def helm_chart_repository(self, context, namespace, release):
         return ""
+
+    def helm_chart_description(self, context, namespace, release):
+        return self.descriptions.get(release, "")
+
+    def helm_operator_managed(self, context, namespace, release):
+        return release in self.operated
 
     def eks_target(self, context):
         return ["--cluster-name", "prod", "--region", "sa-east-1"]
