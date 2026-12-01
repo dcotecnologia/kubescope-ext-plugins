@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-01
+
 ### Fixed
 
 - A read of the add-ons that ended after the app built the page again no longer fails on the label that was already deleted by @danilogco
@@ -120,7 +122,8 @@ All notable changes to this project are documented here. The format follows
 - **Cluster Plugins**, the Plugins section of KubeScope as an extension: **Installed** lists the Amazon EKS add-ons, the Azure extensions, the Google Cloud add-ons and the Helm releases of the cluster, with their chart, app and latest versions, the last update and an origin filter, and updates them in the write mode; **Catalog** browses the Helm charts of Artifact Hub by @danilogco
 - A click on a header sorts the add-ons, and a second one reverses it, by what the cells mean (ages, versions) by @danilogco
 
-[Unreleased]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/dcotecnologia/kubescope-ext-plugins/compare/v1.5.0...v1.6.0
