@@ -81,6 +81,9 @@ class InstalledPage:
                 (translate("InstalledPage", "Cluster"), "cluster"),
             ]
         )
+        self.source = components.filter_select(
+            [(translate("InstalledPage", "All sources"), "")]
+        )
         self.search = components.search_box(
             translate("InstalledPage", "Search all columns...")
         )
@@ -120,6 +123,8 @@ class InstalledPage:
         filters = components.row(
             components.label(translate("InstalledPage", "ORIGIN"), "filter"),
             self.origin,
+            components.label(translate("InstalledPage", "SOURCE"), "filter"),
+            self.source,
             self.search,
             self.case_button,
             self.regex_button,
@@ -159,6 +164,7 @@ class InstalledPage:
         self.table.itemSelectionChanged.connect(self._sync_buttons)
         self.table.itemChanged.connect(self._item_changed)
         self.origin.currentIndexChanged.connect(self._filter)
+        self.source.currentIndexChanged.connect(self._filter)
         self.search.textChanged.connect(self._filter)
         self.case_button.toggled.connect(self._filter)
         self.regex_button.toggled.connect(self._filter)
@@ -393,8 +399,23 @@ class InstalledPage:
                         )
                     )
                 self.table.setItem(index, column, item)
+        self._fill_sources()
         self._filter()
         self._stamp_checks()
+
+    def _fill_sources(self) -> None:
+        """The sources the rows come from (EKS, Helm...), each one a choice;
+        the one chosen stays while the rows are read again, and `All sources`
+        when it is gone."""
+        chosen = self.source.currentData()
+        sources = sorted({row.values[3] for row in self.rows if row.values[3]})
+        self.source.blockSignals(True)
+        self.source.clear()
+        self.source.addItem(translate("InstalledPage", "All sources"), "")
+        for source in sources:
+            self.source.addItem(source, source)
+        self.source.setCurrentIndex(max(self.source.findData(chosen), 0))
+        self.source.blockSignals(False)
 
     # ----- the boxes (in the write mode, as the lists of the app have them)
 
@@ -549,6 +570,7 @@ class InstalledPage:
         import re
 
         origin = self.origin.currentData()
+        source = self.source.currentData()
         text = self.search.text()
         pattern = None
         self.search.setToolTip("")
@@ -563,6 +585,7 @@ class InstalledPage:
         shown = 0
         for index, row in enumerate(self.rows):
             matches = not origin or origin == origin_of(row.kind)
+            matches = matches and (not source or source == row.values[3])
             if matches and pattern is not None:
                 matches = self._matches(index, pattern)
             self.table.setRowHidden(index, not matches)

@@ -89,6 +89,20 @@ def test_the_origin_and_the_search_hide_rows(ctx, monkeypatch) -> None:
     assert page.summary.text() == "1 of 3 Add-ons"
 
 
+def test_the_source_filter_lists_the_sources_and_hides_the_others(
+    ctx, monkeypatch
+) -> None:
+    page = build(ctx, monkeypatch)
+    sources = [page.source.itemData(i) for i in range(page.source.count())]
+    assert sources[0] == "" and sources[1:] == sorted(set(sources[1:])) and sources[1:]
+    page.source.setCurrentIndex(1)
+    chosen = page.source.currentData()
+    for index, row in enumerate(page.rows):
+        assert page.table.isRowHidden(index) == (row.values[3] != chosen)
+    page._render()  # read again: the choice stays
+    assert page.source.currentData() == chosen
+
+
 def test_a_failure_is_said_and_a_busy_or_contextless_page_asks_nothing(
     ctx, monkeypatch
 ) -> None:

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A **Source** filter on the installed page, next to the origin: it lists the sources of the rows (EKS, Helm...) and keeps the choice when the rows are read again by @danilogco
+
 ## [1.6.1] - 2026-11-30
 
 ### Fixed
