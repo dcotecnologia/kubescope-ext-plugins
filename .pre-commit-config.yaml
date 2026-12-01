@@ -80,7 +80,7 @@ repos:
         args: ["--config", ".markdownlint.json", "--fix"]
 
   - repo: https://github.com/dcotecnologia/keepmeachangelog-lint
-    rev: v0.4.0
+    rev: v1.0.0
     hooks:
       - id: keepmeachangelog-lint
         args: [--fix, --validation-depth, "10", --version-from, pyproject.toml]
