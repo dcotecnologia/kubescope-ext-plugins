@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A read of the add-ons that ended after the app built the page again no longer fails on the label that was already deleted by @danilogco
+- A row says **Updating** as soon as its update starts, and the page is read again when it ends, whether it worked or failed (a release that Helm left as Failed shows it), and a read asked for while another runs is made when it arrives, not dropped by @danilogco
+
 ## [1.7.0] - 2026-12-01
 
 ### Added

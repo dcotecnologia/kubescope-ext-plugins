@@ -103,6 +103,18 @@ def test_the_source_filter_lists_the_sources_and_hides_the_others(
     assert page.source.currentData() == chosen
 
 
+def test_a_read_that_ends_after_the_page_went_away_is_dropped(ctx, monkeypatch) -> None:
+    page = build(ctx, monkeypatch)
+    rows = page.rows
+    page._destroyed([])
+    page._loading = True
+    page._arrived(([], {}))
+    assert page.rows is rows and not page._loading
+    page._loading = True
+    page._failed("late")
+    assert not page._loading
+
+
 def test_a_failure_is_said_and_a_busy_or_contextless_page_asks_nothing(
     ctx, monkeypatch
 ) -> None:
@@ -216,6 +228,44 @@ def test_an_aks_extension_asks_for_its_cluster_and_an_eks_one_for_its_target(
     assert Accepting.seen[8:10] == ([], ("aks-prod", "group"))
     page.update_row(page.rows[0])
     assert Accepting.seen[8][0] == "--cluster-name"
+
+
+def test_a_row_says_updating_while_its_update_runs_and_is_read_again_after(
+    ctx, monkeypatch
+) -> None:
+    page = build(ctx, monkeypatch)
+    monkeypatch.setattr(installed_page, "PluginUpdateDialog", Accepting)
+    row = page.rows[1]
+    seen: list[str] = []
+    run = ctx.writes.run_update
+
+    def watching(context, arguments):
+        seen.append(page.table.item(1, installed_page.STATUS).text())
+        return run(context, arguments)
+
+    monkeypatch.setattr(ctx.writes, "run_update", watching)
+    asked = len(ctx.cluster.asked)
+    page.update_row(row)
+    assert seen == ["Updating"]  # at once, before the update is over
+    assert page._key(row) not in page._updating
+    assert len(ctx.cluster.asked) > asked  # and read again when it ended
+
+    ctx.writes.failure = ClusterError("helm failed")
+    page.update_row(row)
+    assert page._key(row) not in page._updating  # a failure frees the row too
+
+
+def test_a_read_asked_while_another_runs_is_made_when_it_arrives(
+    ctx, monkeypatch
+) -> None:
+    page = build(ctx, monkeypatch)
+    page._loading = True
+    page.load()
+    assert page._again
+    page._loading = False
+    asked = len(ctx.cluster.asked)
+    page._arrived((page.rows, page.newest))
+    assert not page._again and len(ctx.cluster.asked) > asked
 
 
 def test_a_refused_dialog_or_a_failed_update_runs_or_says_nothing_more(

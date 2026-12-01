@@ -71,6 +71,9 @@ class InstalledPage:
         self._checked: set[tuple[str, str, str]] = set()
         self.newest: dict[tuple[str, str, str], str] = {}
         self._loading = False
+        self._updating: set[tuple[str, str, str]] = set()  # an update is running
+        self._again = False  # a read was asked for while another was running
+        self._gone = False  # the app built the page again: this one is left
 
         components = self.ctx.ui.components
         self.widget = components.widget(shown=self.shown, hidden=self.hidden)
@@ -178,7 +181,12 @@ class InstalledPage:
             ctx.events.on(WRITE_MODE_CHANGED, lambda **_: self._stamp_checks()),
             ctx.events.on(THEME_CHANGED, lambda **_: self.restyle()),
         ]
-        self.widget.destroyed.connect(lambda *_: [stop() for stop in stops])
+        self.widget.destroyed.connect(lambda *_: self._destroyed(stops))
+
+    def _destroyed(self, stops: list[Callable[[], None]]) -> None:
+        self._gone = True
+        for stop in stops:
+            stop()
 
     def _action_button(self, text: str, icon: Any, handler: Callable[[], None]) -> Any:
         """A button of the row of the summary, like the ones of the lists."""
@@ -220,7 +228,10 @@ class InstalledPage:
     def load(self, quiet: bool = True) -> None:
         context = self.ctx.current_context
         ui = self.ctx.ui
-        if not context or ui is None or self._loading:
+        if not context or ui is None:
+            return
+        if self._loading:
+            self._again = True  # read it again when this one arrives
             return
         self._loading = True
         ui.run_action(
@@ -266,13 +277,24 @@ class InstalledPage:
         self, answer: tuple[list[Any], dict[tuple[str, str, str], str]]
     ) -> None:
         self._loading = False
+        if self._gone:  # a read that ended after the page went away
+            return
         self.rows, self.newest = answer
+        self._read_again()
         self.notice.setVisible(False)
         self._apply_sort()  # the order the person chose stays when it is read again
         self._render()
 
+    def _read_again(self) -> None:
+        if self._again:
+            self._again = False
+            self.load()
+
     def _failed(self, message: str) -> None:
         self._loading = False
+        if self._gone:
+            return
+        self._read_again()
         self.notice.setText(message)
         self.notice.setVisible(True)
 
@@ -306,6 +328,8 @@ class InstalledPage:
         updated where it comes from, `Outdated` when a newer version is out."""
         if self._operated(row):
             return "Managed"
+        if self._key(row) in self._updating:
+            return "UPDATING"  # at once, not when the update is over
         if latest.update_available(self._installed(row), self._newest(row)):
             return "Outdated"
         return row.values[0]
@@ -726,19 +750,27 @@ class InstalledPage:
         )
         if not dialog.exec() or not dialog.arguments:
             return
+        self._updating.add(self._key(row))
+        self._render()  # the row says Updating now
         ui.run_action(
             self.ctx.writes.run_update,
             lambda _output: self._updated(row),
             context,
             dialog.arguments,
-            on_error=lambda message: ui.show_message(
-                "warning",
-                translate("InstalledPage", "Plugins"),
-                message,
-            ),
+            on_error=lambda message: self._update_failed(row, message),
         )
 
+    def _update_failed(self, row: Any, message: str) -> None:
+        self._updating.discard(self._key(row))
+        self._render()
+        self.load()  # what the failed update left (a release that says Failed)
+        if self.ctx.ui is not None:
+            self.ctx.ui.show_message(
+                "warning", translate("InstalledPage", "Plugins"), message
+            )
+
     def _updated(self, row: Any) -> None:
+        self._updating.discard(self._key(row))
         self._notify(translate("InstalledPage", "Updated {name}").format(name=row.name))
         self.load()
 
