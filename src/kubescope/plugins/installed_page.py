@@ -9,6 +9,7 @@ updates one with the command it shows first.
 """
 
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 GKE_KIND = "GkeAddon"
 POLL_SECONDS = 30  # how often the page looks again while it is shown
+EKS_POLL = 5  # seconds between two looks at an update of an EKS add-on
+EKS_TIMEOUT = 900  # seconds an update of an EKS add-on is waited for
 ROW_HEIGHT = 46  # as the rows of the lists of the app
 FIELD_HEIGHT = 38
 UPDATE_COLOR = "#3220a0"
@@ -33,6 +36,15 @@ WIDTHS = (258, 130, 130, 100, 90, 90, 100, 80)  # as the lists of the app
 def origin_of(kind: str) -> str:
     """`helm` for a Helm release, `cluster` for what the cloud lists."""
     return "helm" if kind == "HelmRelease" else "cluster"
+
+
+def version_text(value: str) -> str:
+    """A version as it is shown: without the `v` some are written with.
+
+    What is compared and run keeps it, since the clouds take the exact
+    word.
+    """
+    return value[1:] if value[:1] == "v" and value[1:2].isdigit() else value
 
 
 def status_text(value: str) -> str:
@@ -371,9 +383,9 @@ class InstalledPage:
             self._shown_name(row),
             status_text(self._status(row)),
             # an EKS add-on has no chart: its version stands there
-            row.values[2] if row.kind == "Addon" else row.values[1],
-            self._newest(row),
-            row.values[2],
+            version_text(row.values[2] if row.kind == "Addon" else row.values[1]),
+            version_text(self._newest(row)),
+            version_text(row.values[2]),
             row.values[3],
             row.values[4],
             row.age,
@@ -419,7 +431,7 @@ class InstalledPage:
                     item.setIcon(components.icon("update", self.themed(UPDATE_COLOR)))
                     item.setToolTip(
                         translate("InstalledPage", "Update available: {latest}").format(
-                            latest=newest
+                            latest=version_text(newest)
                         )
                     )
                 self.table.setItem(index, column, item)
@@ -753,12 +765,42 @@ class InstalledPage:
         self._updating.add(self._key(row))
         self._render()  # the row says Updating now
         ui.run_action(
-            self.ctx.writes.run_update,
+            self._run_update,
             lambda _output: self._updated(row),
+            row,
             context,
             dialog.arguments,
             on_error=lambda message: self._update_failed(row, message),
         )
+
+    def _run_update(self, row: Any, context: str, arguments: list[str]) -> None:
+        """Run the update and return when it is over, off the UI thread: `aws
+        eks update-addon` answers as soon as EKS takes the request, so the
+        update it started is asked about until it ends."""
+        output = self.ctx.writes.run_update(context, arguments)
+        if row.kind != "Addon":  # helm waits, and so does az
+            return
+        update = updates.eks_update_id(output)
+        if not update:
+            return
+        name = latest.cluster_name(self.ctx.cluster.eks_target(context))
+        command = ["eks", "describe-update", "--name", name]
+        command += ["--addon-name", row.name, "--update-id", update]
+        deadline = time.monotonic() + EKS_TIMEOUT
+        while not self._gone:
+            found = self.ctx.aws.run(context, command).get("update") or {}
+            status = found.get("status")
+            if status == "Successful":
+                return
+            if status != "InProgress":
+                errors = "; ".join(
+                    str(error.get("errorMessage") or error.get("errorCode"))
+                    for error in found.get("errors") or []
+                )
+                raise ClusterError(errors or f"The update ended as {status}")
+            if time.monotonic() >= deadline:
+                raise ClusterError("The update is still running in EKS")
+            time.sleep(EKS_POLL)
 
     def _update_failed(self, row: Any, message: str) -> None:
         self._updating.discard(self._key(row))

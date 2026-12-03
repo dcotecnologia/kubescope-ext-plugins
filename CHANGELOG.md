@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The versions of the installed page are shown without the leading `v` by @danilogco
+- The row of an EKS add-on says **Updating** until EKS ends the update, not only until it accepts the request, and an update that fails there shows why by @danilogco
+
 ## [1.7.1] - 2026-12-01
 
 ### Fixed

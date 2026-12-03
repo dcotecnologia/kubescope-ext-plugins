@@ -1,3 +1,4 @@
+import pytest
 from kubescope.extensions import testing
 from kubescope.sdk.errors import ClusterError
 
@@ -65,12 +66,12 @@ def test_the_page_lists_the_rows_with_the_latest_version_of_each(
 ) -> None:
     page = build(ctx, monkeypatch)
     assert texts(page, installed_page.NAME) == ["vpc-cni", "site", "lb"]
-    assert texts(page, installed_page.LATEST) == ["v9", "2.0.0", "—"]
+    assert texts(page, installed_page.LATEST) == ["9", "2.0.0", "—"]
     first = page.table.item(0, installed_page.LATEST)
     plain = page.table.item(2, installed_page.LATEST)
     status = page.table.item(1, installed_page.STATUS)
     assert first is not None and plain is not None and status is not None
-    assert not first.icon().isNull() and first.toolTip().endswith("v9")
+    assert not first.icon().isNull() and first.toolTip().endswith("9")
     assert plain.icon().isNull()
     assert testing.badge_of(status)
     assert ctx.cluster.asked == [("prod", None, "Addon")]
@@ -253,6 +254,40 @@ def test_a_row_says_updating_while_its_update_runs_and_is_read_again_after(
     ctx.writes.failure = ClusterError("helm failed")
     page.update_row(row)
     assert page._key(row) not in page._updating  # a failure frees the row too
+
+
+@pytest.mark.parametrize(
+    ("statuses", "said"),
+    [
+        (["InProgress", "Successful"], ""),
+        (["InProgress", "Failed"], "conflict"),
+        (["InProgress", "InProgress"], "The update is still running in EKS"),
+    ],
+)
+def test_an_eks_update_is_waited_for_until_eks_ends_it(
+    ctx, monkeypatch, statuses, said
+) -> None:
+    page = build(ctx, monkeypatch)
+    row = page.rows[0]
+    left = list(statuses)
+
+    def answer(context, command, region=""):
+        errors = [{"errorMessage": "conflict"}]
+        return {"update": {"status": left.pop(0), "errors": errors}}
+
+    clock = iter([0, 0, installed_page.EKS_TIMEOUT])
+    monkeypatch.setattr(installed_page.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(installed_page.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(ctx.aws, "run", answer)
+    monkeypatch.setattr(
+        ctx.writes, "run_update", lambda *_: '{"update": {"id": "abc"}}'
+    )
+    if said:
+        with pytest.raises(ClusterError, match=said):
+            page._run_update(row, "ctx", [])
+    else:
+        page._run_update(row, "ctx", [])
+    assert not left
 
 
 def test_a_read_asked_while_another_runs_is_made_when_it_arrives(
@@ -732,3 +767,15 @@ def test_what_changes_the_cluster_is_out_of_sight_while_the_app_is_read_only(
         "Uninstall",
         "Details",
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("v1.69.0-eksbuild.1", "1.69.0-eksbuild.1"),
+        ("9.61.0", "9.61.0"),
+        ("vnext", "vnext"),
+    ],
+)
+def test_a_version_is_shown_without_its_v(value, shown) -> None:
+    assert installed_page.version_text(value) == shown

@@ -7,6 +7,7 @@ upgrade`. Nothing here runs a command: the app runs it, only in the
 write mode, after the person confirmed the dialog. No Qt.
 """
 
+import json
 import re
 import shlex
 
@@ -185,6 +186,15 @@ def helm_uninstall_arguments(context: str, namespace: str, release: str) -> list
         "--timeout",
         "5m",
     ]
+
+
+def eks_update_id(output: str) -> str:
+    """The id of the update `aws eks update-addon` started, from what it
+    printed; empty when it does not say."""
+    try:
+        return str(json.loads(output)["update"]["id"])
+    except ValueError, KeyError, TypeError:
+        return ""
 
 
 def program_missing(program: str) -> bool:
